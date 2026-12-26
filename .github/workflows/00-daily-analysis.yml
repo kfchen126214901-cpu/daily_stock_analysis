@@ -1,9 +1,9 @@
 name: 每日股票分析
 
 on:
-  # 定时触发 - 每天北京时间 18:00 (UTC 10:00)
+  # 定时触发 - 台灣時間週一至週五 16:30 (UTC 08:30)
   schedule:
-    - cron: '0 10 * * 1-5'     # 周一到周五，UTC 10:00 = 北京时间 18:00
+    - cron: '30 8 * * 1-5'     # 週一到週五，UTC 08:30 = 台灣時間 16:30
   
   # 手动触发
   workflow_dispatch:
@@ -31,6 +31,10 @@ concurrency:
 jobs:
   analyze:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     # 兼容误将 STOCK_LIST 配到同名 Environment variables 的场景；
     # 推荐位置仍是 Settings -> Secrets and variables -> Actions -> Repository variables。
     environment: STOCK_LIST
@@ -59,6 +63,15 @@ jobs:
       - name: 创建必要目录
         run: |
           mkdir -p data logs reports
+
+      # 還原歷史日報（reports/ 會隨每次執行滾動累積；key 每次不同以便存回最新內容）
+      - name: 還原歷史報告快取
+        uses: actions/cache@v4
+        with:
+          path: reports
+          key: reports-history-${{ github.run_id }}
+          restore-keys: |
+            reports-history-
       
       - name: 执行股票分析
         env:
@@ -609,6 +622,19 @@ jobs:
             python main.py $FORCE_RUN_ARG
           fi
       
+      - name: 產生 GitHub Pages 靜態網站
+        run: |
+          pip install opencc-python-reimplemented
+          python scripts/build_pages.py --reports reports --out site
+
+      - name: 設定 Pages
+        uses: actions/configure-pages@v5
+
+      - name: 上傳 Pages 產物
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
       - name: 上传分析报告
         uses: actions/upload-artifact@v6
         if: always()
@@ -637,3 +663,18 @@ jobs:
             echo "📜 最近日志（最后 30 行）:"
             tail -30 logs/stock_analysis_*.log 2>/dev/null || echo "无日志"
           fi
+
+  # 發佈到 GitHub Pages（需在 Settings → Pages 將 Source 設為 GitHub Actions）
+  deploy:
+    needs: analyze
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 部署到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
