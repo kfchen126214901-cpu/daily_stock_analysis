@@ -29,6 +29,26 @@ DISCORD_MAX_RETRIES = 3
 DISCORD_CHUNK_SLEEP_SECONDS = 1
 
 
+try:
+    from opencc import OpenCC as _OpenCC
+    _CC = _OpenCC("s2twp")
+except Exception:  # pragma: no cover
+    _CC = None
+
+
+def _to_traditional(obj):
+    """將簡體中文轉為台灣繁體（含用詞），遞迴處理 payload。"""
+    if _CC is None:
+        return obj
+    if isinstance(obj, str):
+        return _CC.convert(obj)
+    if isinstance(obj, list):
+        return [_to_traditional(i) for i in obj]
+    if isinstance(obj, dict):
+        return {k: (v if k == 'avatar_url' else _to_traditional(v)) for k, v in obj.items()}
+    return obj
+
+
 class DiscordSender:
     
     def __init__(self, config: Config):
@@ -165,7 +185,7 @@ class DiscordSender:
         """
         payload = {
             'content': content,
-            'username': 'A股分析机器人',
+            'username': '台股分析機器人',
             'avatar_url': 'https://picsum.photos/200'
         }
 
@@ -216,6 +236,7 @@ class DiscordSender:
         channel_name: str,
     ) -> bool:
         """发送单条 Discord 消息，并复用 Telegram 的有限重试思路处理 429/5xx。"""
+        payload = _to_traditional(payload)
         request_kwargs = {
             'json': payload,
             'timeout': timeout_seconds or 10,
